@@ -1,19 +1,19 @@
 # 데이터 출처
 
-검증 상태 열은 **이 빌드 환경에서 실제로 응답을 받아 봤는지**입니다. 빌드 환경의 네트워크 정책 때문에 대부분의 공개 API에 접속할 수 없었습니다. '미검증'은 공개 문서 기준으로 작성했지만 실제 응답으로 확인하지 못했다는 뜻이며, 실패 시 화면에 FAILED와 사유가 표시됩니다.
+검증 상태 열은 **실제로 응답을 받아 봤는지**입니다. 2026-12-26에 GitHub Pages 데모(https://ohhyeongeun.github.io/grey-zone-world-order-online/)를 브라우저에서 실행해 확인했습니다. '미검증'은 공개 문서 기준으로 작성했지만 실제 응답으로 확인하지 못했다는 뜻이며, 실패 시 화면에 FAILED와 사유가 표시됩니다.
 
 ## 브라우저(클라이언트) 수집기 — `client/src/adapters/sources.ts`
 
 | 출처 | 내용 | 주기 | 키 | 검증 상태 |
 |---|---|---|---|---|
-| USGS Earthquake GeoJSON (4.5+ 주간) | 지진 | 5분 | 없음 | 미검증(접속 차단) |
-| GDACS event list | 재난 경보 | 15분 | 없음 | 미검증 |
-| ReliefWeb API v2 | 인도주의 보고 | 30분 | 사전 승인 appname | 미검증 |
-| GDELT DOC 2.0 ArtList | 기사 목록(제목 기반 원천키) | 15분 | 없음 | 미검증 |
-| CelesTrak GP (stations, gps-ops, geo) | 위성 궤도(TLE→SGP4) | 6시간 | 없음 | 미검증 |
-| World Bank Indicators (9개 지표) | 국가 경제 기준값 교체 | 24시간 | 없음 | 미검증 |
-| TeleGeography Submarine Cable Map | 케이블 경로(실선) | 24시간 | 없음 | 미검증 — 실패 시 개략 회랑(점선) |
-| CISA KEV (GitHub raw) | 실제 악용 취약점 | 6시간 | 없음 | **확인됨**: 2026.12.11판 1,826건 수집, 최신 150건 내장(CACHED) |
+| USGS Earthquake GeoJSON (4.5+ 주간) | 지진 | 5분 | 없음 | **LIVE 확인**(2026-12-26, 88건) |
+| GDACS event list | 재난 경보 | 15분 | 없음 | **LIVE 확인**(2026-12-26, 100건) |
+| ReliefWeb API v2 | 인도주의 보고 | 30분 | 사전 승인 appname | 미검증 — 승인된 appname 없이는 FAILED(설계대로) |
+| GDELT DOC 2.0 ArtList | 기사 목록(제목 기반 원천키) | 15분 | 없음 | FAILED — 브라우저에서 시간 초과(2026-12-26) |
+| CelesTrak GP (stations, gps-ops, geo) | 위성 궤도(TLE→SGP4) | 6시간 | 없음 | **LIVE 확인**(2026-12-26, 594기) |
+| World Bank Indicators (9개 지표) | 국가 경제 기준값 교체 | 24시간 | 없음 | **LIVE 확인**(2026-12-26, 384개 값) |
+| TeleGeography Submarine Cable Map | 케이블 경로(실선) | 24시간 | 없음 | FAILED — 브라우저 요청 차단(CORS 추정, 2026-12-26) → 개략 회랑(점선) 표시 |
+| CISA KEV (GitHub raw) | 실제 악용 취약점 | 6시간 | 없음 | **LIVE 확인**(2026-12-26, 카탈로그 2026.12.23판 1,867건). 내장 스냅샷은 2026.12.11판(CACHED) |
 | 아티팩트 보안 환경 | 외부 요청 차단 | — | — | 모든 실시간 출처가 BLOCKED로 표시되는 것 확인 |
 
 ## 서버 수집기 — `server/app/intel.py`
