@@ -1,5 +1,9 @@
 # GREY ZONE: WORLD ORDER ONLINE
 
+[![Deploy demo](https://github.com/ohhyeongeun/grey-zone-world-order-online/actions/workflows/pages.yml/badge.svg)](https://github.com/ohhyeongeun/grey-zone-world-order-online/actions/workflows/pages.yml) [![Server tests](https://github.com/ohhyeongeun/grey-zone-world-order-online/actions/workflows/server-tests.yml/badge.svg)](https://github.com/ohhyeongeun/grey-zone-world-order-online/actions/workflows/server-tests.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+**▶ 브라우저 데모(DEMO MODE): https://ohhyeongeun.github.io/grey-zone-world-order-online/** — 설치 없이 상황실을 플레이할 수 있습니다. 온라인 월드(계정·채팅·거래)는 서버를 직접 실행해야 합니다.
+
 공개정보(OSINT)와 가상 시뮬레이션을 **구분해서** 보여 주는 국제 위기·정보 분석 전략 게임입니다.
 3D 지구본 상황실(싱글플레이)과, 계정·채팅·조직·정보거래소·계약·기업이 있는 온라인 월드(멀티플레이)로 구성됩니다.
 
@@ -65,6 +69,16 @@ cd server && python -m pytest -q tests
 # 브라우저(Playwright, 서버 실행 후): python qa/e2e_online.py http://127.0.0.1:8000 qa/shots
 ```
 실제로 실행한 테스트와 결과는 `docs/TEST_REPORT.md`에만 기록합니다.
+
+## 배포
+
+- `main`에 푸시하면 GitHub Actions가 타입 검사·단위 테스트 후 단일 HTML을 빌드해 GitHub Pages에 올립니다(`.github/workflows/pages.yml`).
+- 서버 테스트는 SQLite와 PostgreSQL 16에서 각각 실행됩니다(`.github/workflows/server-tests.yml`).
+- Pages 데모에서는 브라우저가 공개 API(USGS·GDACS·GDELT·CelesTrak·World Bank·CISA KEV 등)를 직접 호출합니다. CORS를 막는 출처는 FAILED로 표시됩니다.
+
+## 라이선스
+
+코드는 MIT 라이선스입니다(`LICENSE`). 내장 데이터는 각 출처의 조건을 따릅니다(`docs/DATA_SOURCES.md`).
 
 ## 문서
 - `docs/PHASE_STATUS.md` — 지시서 항목별 작동/부분/미구현

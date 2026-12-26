@@ -1,0 +1,41 @@
+# 서버 테스트(SQLite + PostgreSQL 16)
+name: Server tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/server-tests.yml"]
+  pull_request:
+    paths: ["server/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gz
+          POSTGRES_PASSWORD: gz
+          POSTGRES_DB: greyzone_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gz" --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-postgres.txt pytest
+      - name: pytest (SQLite)
+        run: python -m pytest -q tests
+      - name: pytest (PostgreSQL 16)
+        env:
+          GREYZONE_TEST_DATABASE_URL: postgresql+psycopg://gz:gz@localhost:5432/greyzone_test
+        run: python -m pytest -q tests
