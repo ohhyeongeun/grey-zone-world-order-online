@@ -1,0 +1,28 @@
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 23 items
+
+tests/test_server.py::test_health PASSED                                 [  4%]
+tests/test_server.py::test_auth_required_and_rbac PASSED                 [  8%]
+tests/test_server.py::test_register_validation_and_login_lockout PASSED  [ 13%]
+tests/test_server.py::test_password_is_hashed_and_logout_revokes PASSED  [ 17%]
+tests/test_server.py::test_totp_mfa PASSED                               [ 21%]
+tests/test_server.py::test_login_rate_limit PASSED                       [ 26%]
+tests/test_server.py::test_character_and_start_cash PASSED               [ 30%]
+tests/test_server.py::test_idempotency_and_overspend PASSED              [ 34%]
+tests/test_server.py::test_concurrent_spend_cannot_go_negative PASSED    [ 39%]
+tests/test_server.py::test_buy_item_once PASSED                          [ 43%]
+tests/test_server.py::test_client_cannot_set_amounts_or_results PASSED   [ 47%]
+tests/test_server.py::test_two_accounts_chat_ws PASSED                   [ 52%]
+tests/test_server.py::test_chat_rate_limit_and_report_autohide PASSED    [ 56%]
+tests/test_server.py::test_ws_rejects_bad_token PASSED                   [ 60%]
+tests/test_server.py::test_org_lifecycle PASSED                          [ 65%]
+tests/test_server.py::test_report_exchange_escrow PASSED                 [ 69%]
+tests/test_server.py::test_contract_lifecycle_and_dispute PASSED         [ 73%]
+tests/test_server.py::test_contract_deadline_refund PASSED               [ 78%]
+tests/test_server.py::test_company_salary_and_daily_settlement PASSED    [ 82%]
+tests/test_server.py::test_security_dashboard_is_virtual PASSED          [ 86%]
+tests/test_server.py::test_server_saves PASSED                           [ 91%]
+tests/test_server.py::test_intel_fixture_collection_no_key_leak PASSED   [ 95%]
+tests/test_server.py::test_audit_log_records_money_actions PASSED        [100%]
+
+============================== 23 passed in 7.89s ==============================

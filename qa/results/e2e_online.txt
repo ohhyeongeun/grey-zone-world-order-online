@@ -1,0 +1,10 @@
+{
+ "cash_A": "3,500",
+ "chat_delivered_to_B": true,
+ "pii_blocked_client": true,
+ "org_join": true,
+ "cash_A_after_sale": "2,785",
+ "contract_completed": true,
+ "cash_A_final": "3,035",
+ "page_errors": []
+}

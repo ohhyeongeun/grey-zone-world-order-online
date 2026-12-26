@@ -1,0 +1,4 @@
+caracas        VE ref->geo 0.24km pop=3000000 gid=3646738 Caracas
+djibouti       DJ ref->geo 0.55km pop=626512 gid=223817 Djibouti
+marseille      FR ref->geo 0.96km pop=877215 gid=2995469 Marseille
+PROBLEMS: []

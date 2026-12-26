@@ -1,0 +1,23 @@
+# 실행: cp .env.example .env  →  (키 입력)  →  docker compose up --build
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: greyzone
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: greyzone
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U greyzone"]
+      interval: 5s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://greyzone:${POSTGRES_PASSWORD:-change-me}@db:5432/greyzone
+    ports: ["8000:8000"]
+volumes:
+  pgdata:

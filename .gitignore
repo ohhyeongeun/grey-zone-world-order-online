@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-single/
+__pycache__/
+*.db
+*.db-wal
+*.db-shm
+.env
+qa/shots/

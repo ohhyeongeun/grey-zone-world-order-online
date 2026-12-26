@@ -1,0 +1,45 @@
+# 데이터 출처
+
+검증 상태 열은 **이 빌드 환경에서 실제로 응답을 받아 봤는지**입니다. 빌드 환경의 네트워크 정책 때문에 대부분의 공개 API에 접속할 수 없었습니다. '미검증'은 공개 문서 기준으로 작성했지만 실제 응답으로 확인하지 못했다는 뜻이며, 실패 시 화면에 FAILED와 사유가 표시됩니다.
+
+## 브라우저(클라이언트) 수집기 — `client/src/adapters/sources.ts`
+
+| 출처 | 내용 | 주기 | 키 | 검증 상태 |
+|---|---|---|---|---|
+| USGS Earthquake GeoJSON (4.5+ 주간) | 지진 | 5분 | 없음 | 미검증(접속 차단) |
+| GDACS event list | 재난 경보 | 15분 | 없음 | 미검증 |
+| ReliefWeb API v2 | 인도주의 보고 | 30분 | 사전 승인 appname | 미검증 |
+| GDELT DOC 2.0 ArtList | 기사 목록(제목 기반 원천키) | 15분 | 없음 | 미검증 |
+| CelesTrak GP (stations, gps-ops, geo) | 위성 궤도(TLE→SGP4) | 6시간 | 없음 | 미검증 |
+| World Bank Indicators (9개 지표) | 국가 경제 기준값 교체 | 24시간 | 없음 | 미검증 |
+| TeleGeography Submarine Cable Map | 케이블 경로(실선) | 24시간 | 없음 | 미검증 — 실패 시 개략 회랑(점선) |
+| CISA KEV (GitHub raw) | 실제 악용 취약점 | 6시간 | 없음 | **확인됨**: 2026.12.11판 1,826건 수집, 최신 150건 내장(CACHED) |
+| 아티팩트 보안 환경 | 외부 요청 차단 | — | — | 모든 실시간 출처가 BLOCKED로 표시되는 것 확인 |
+
+## 서버 수집기 — `server/app/intel.py`
+
+| ID | 출처 | 상태 |
+|---|---|---|
+| usgs, gdacs, nvd, gdelt_events | 정규화 어댑터 구현 | 미검증(접속 차단) · 픽스처 테스트 통과(usgs) |
+| kev_srv | CISA KEV | **실서버 실행에서 LIVE 수집 확인** |
+| fred | FRED (Brent, 10년물, VIX, 원/달러, S&P500) | 키 필요 · 픽스처 테스트 통과 |
+| eia, firms, cloudflare, opendart, ecos, acled, ucdp, comtrade | 키 확인만 구현 | 정규화 어댑터 **미구현** — 키가 있어도 FAILED(미구현)로 표시 |
+| imf, ofac, edgar, unhcr, ripe | — | **미구현**(로드맵) |
+
+지시서에 있으나 연결하지 않은 출처: NASA FIRMS 정규화, Cloudflare Radar, RIPE Atlas, IMF, UN Comtrade, OFAC, 각국 정부 RSS, SIPRI, UCDP, ACLED, OCHA, UNHCR, OpenDART, SEC EDGAR, ECOS, KOSIS, KRX. 이들 수치는 게임에서 SIM 또는 REFERENCE(기준일·출처 표시)로만 쓰입니다.
+
+## 내장 기준자료(REFERENCE) — 기준일 2026-12-15
+
+| 파일 | 내용 | 검증 |
+|---|---|---|
+| `data/cities.ts` | 63개 도시 좌표 | GeoNames(geonamescache)와 교차 검증, 최대 오차 9.82 km(`data_build/verify_cities.py`) |
+| `data/countries-110m.json` | 국경 | Natural Earth 1:110m (world-atlas 2.0.2, 퍼블릭 도메인) |
+| `data/conflicts.ts` | 10개 분쟁 시나리오 상태·연표 | 웹 공개 보도 기준, 항목별 출처 URL. 스냅샷이며 이후 변화 미반영 |
+| `data/orgs.ts` | 14개 국제기구 회원국 | 기준일 회원 현황(예: OPEC 11개국 — UAE 2026-05-01 탈퇴 반영) |
+| `data/companies.ts` | 31개 방산기업 상장 여부·거래소·식별자 | 비상장(라파엘·IAI·TAI 등)에는 가격 미부여 |
+| `data/krdefense.ts` | 한국 방산 수출·예산·수주잔고·실적 | 일부 항목은 출처 URL 미확보로 '확인 필요' 표시(2022 수출, 2027 예산안 2차 출처) |
+| `data/replay.ts` | 위기 재현 6개 | 2027 시나리오는 가상(SIM) |
+| `data/countries.ts` 경제 기준값 | 54개국 | **SIM 근사치** — World Bank 연동 시 항목별로 실제값으로 교체 |
+
+## 라이선스 메모
+USGS·NVD·CISA·FRED(개별 시리즈 저작권 확인 필요)·World Bank(CC BY 4.0)·Natural Earth(퍼블릭 도메인)·GeoNames(CC BY 4.0)·GDELT(출처 표시 조건 자유 이용)·ReliefWeb(보고서별 저작권). 게임은 원문을 복제하지 않고 제목·메타데이터·링크만 표시합니다.
