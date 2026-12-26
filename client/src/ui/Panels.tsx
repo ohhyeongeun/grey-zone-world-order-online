@@ -10,6 +10,7 @@ import { CHOKEPOINTS } from '../data/geo_static';
 import { independentClusters, CONFIDENCE_FORMULA } from '../engine/fusion';
 import { assessEvent } from '../engine/analysts';
 import { MISSION_TEMPLATES, stepReady } from '../engine/missions';
+import { nextUp } from '../adapters/live';
 import { TASK_KO, type TaskType, DEPT_KO } from '../engine/departments';
 import { buildReport } from '../engine/reports';
 import { ModeTag, Sev, Section, Kv, Bar, Spark, Empty, Ext, Note } from './components';
@@ -41,6 +42,7 @@ export function Hud() {
         {[[1, '+1시간'], [24, '+1일'], [168, '+1주'], [720, '+1개월'], [8760, '+1년']].map(([hh, l]) => <button key={l} onClick={() => step(hh as number)}>{l}</button>)}
         <button onClick={() => setModal({ kind: 'save' })}>저장·불러오기</button>
         <button onClick={() => setModal({ kind: 'help' })} aria-label="도움말">?</button>
+        {g.mode === 'LIVE' && <LiveBadge />}
         <span className="score" title="역할별 가중 종합 평가">평가 {compositeScore(g)}</span>
       </div>
     </header>
@@ -51,6 +53,7 @@ export function TabBar() {
   return <nav className="tabs scroll" aria-label="상황실 탭">{TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} title={t.ko}>{t.en}</button>)}</nav>;
 }
 export function Feed() {
+  const firstSeen = useStore((st) => st.live.firstSeen); const isNew = (id: string) => (firstSeen[id] ?? 0) > Date.now() - 15 * 60_000;
   useStore((s) => s.v);
   const g = useStore((s) => s.game)!; const f = useStore((s) => s.filter), setFilter = useStore((s) => s.setFilter), sel = useStore((s) => s.sel), select = useStore((s) => s.select), timeline = useStore((s) => s.timeline);
   const evs = visibleEvents(g, f, timeline);
@@ -69,7 +72,7 @@ export function Feed() {
       <ul className="evlist">
         {sorted.map((e) => (
           <li key={e.id} className={`ev ${sel.eventId === e.id ? 'sel' : ''} ${e.dataMode === 'SIM' ? 'simrow' : ''}`} onClick={() => select({ eventId: e.id, iso2: e.location.country, conflictId: e.scenarioId })}>
-            <div className="ev1"><Sev s={e.severity} /><ModeTag m={e.dataMode} /><span className="cat">{CATEGORY_KO[e.category]}</span>{e.analysisError && <span className="err" title="분석 오류 — 방첩 검토 필요">오류</span>}{e.injectionFlag && <span className="err" title="지시문 패턴 탐지">주의</span>}</div>
+            <div className="ev1"><Sev s={e.severity} /><ModeTag m={e.dataMode} /><span className="cat">{CATEGORY_KO[e.category]}</span>{isNew(e.id) && <span className="new" title="최근 15분 안에 새로 수집됨">NEW</span>}{e.analysisError && <span className="err" title="분석 오류 — 방첩 검토 필요">오류</span>}{e.injectionFlag && <span className="err" title="지시문 패턴 탐지">주의</span>}</div>
             <div className="ev2">{e.title}</div>
             <div className="ev3">{ago(e.publishedAt || e.collectedAt, g.mode === 'LIVE' ? Date.now() : g.simTime)} · {e.sources[0]?.publisher ?? '—'} · 신뢰 {e.confidence ?? '—'} · {e.verificationStatus === 'verified' ? '검증' : e.verificationStatus === 'partially_verified' ? '부분검증' : e.verificationStatus === 'disputed' ? '논란' : '미검증'}</div>
           </li>
@@ -205,5 +208,24 @@ function TaskTable() {
       <div className="depts">{g.departments.map((d) => <div key={d.id} className="dept" title={DEPT_KO[d.id]}><b>{d.id}</b><small>인력 {d.staff} · 숙련 {d.skill.toFixed(0)} · 정확도 {(d.accuracy * 100).toFixed(0)}% · 피로 {d.fatigue.toFixed(0)}</small><span className="bar-t"><i style={{ width: `${d.fatigue}%`, background: d.fatigue > 70 ? 'var(--r)' : 'var(--y)' }} /></span><div className="btnrow">{(['hire', 'train', 'rest'] as const).map((a) => <button key={a} onClick={() => { const r = deptAction(g, d.id, a); notify(r.ok ? '처리됨' : r.why || '실패'); bump(); }}>{a === 'hire' ? '+인력' : a === 'train' ? '훈련' : '휴식'}</button>)}</div></div>)}</div>
       <table className="stack"><thead><tr><th>작업</th><th>부서</th><th>진행</th><th>상태</th></tr></thead><tbody>{g.tasks.slice(-40).reverse().map((t) => <tr key={t.id}><td>{TASK_KO[t.type]}{t.eventId ? ` — ${(g.events.find((e) => e.id === t.eventId)?.title || '').slice(0, 30)}` : ''}</td><td>{t.dept}</td><td>{Math.round((t.progress / t.effort) * 100)}%</td><td>{t.status === 'queued' ? '대기' : t.status === 'active' ? '처리 중' : t.status === 'done' ? '완료' : '실패(오류)'}</td></tr>)}</tbody></table>
     </div>
+  );
+}
+
+/** 실시간 수집 표시: 다음 수집 출처·남은 시간, 클릭하면 일시정지/재개, 길게 보면 출처별 일정 */
+function LiveBadge() {
+  const live = useStore((s) => s.live), setPaused = useStore((s) => s.setLivePaused), refresh = useStore((s) => s.refreshLive);
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  const n = nextUp(live.schedule); const running = Object.values(live.schedule).some((j) => j.running);
+  const left = n ? Math.max(0, Math.round((n.at - Date.now()) / 1000)) : 0;
+  const fmt = (sec: number) => sec >= 3600 ? `${Math.floor(sec / 3600)}시간` : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const fresh = live.lastNew && Date.now() - live.lastNew < 60_000;
+  return (
+    <span className={`livebadge ${live.paused ? 'paused' : ''} ${fresh ? 'fresh' : ''}`} data-testid="livebadge">
+      <button onClick={() => setPaused(!live.paused)} title={live.paused ? '실시간 수집 재개' : '실시간 수집 일시정지'}>
+        <i className="pulse" />{live.paused ? '수집 정지' : running ? '수집 중…' : n ? `다음 ${n.ko} ${fmt(left)}` : '실시간'}
+      </button>
+      <button onClick={() => void refresh()} title="모든 출처 지금 다시 수집" aria-label="지금 수집">↻</button>
+    </span>
   );
 }

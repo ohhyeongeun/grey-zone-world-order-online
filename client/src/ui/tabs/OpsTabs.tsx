@@ -18,6 +18,7 @@ import { addLog, rand } from '../../engine/game';
 import { ModeTag, Section, Bar, Kv, Note, Ext, Empty, Sev } from '../components';
 import { fmtUTC, ago } from '../../engine/util';
 import { SERVER_ONLY } from '../../adapters/sources';
+import { LIVE_JOBS, type LiveJobId } from '../../adapters/live';
 
 export function IntelTab() {
   useStore((s) => s.v);
@@ -99,16 +100,17 @@ export function SimTab() {
 }
 export function DbTab() {
   useStore((s) => s.v);
-  const g = useStore((s) => s.game)!, refresh = useStore((s) => s.refreshLive), server = useStore((s) => s.server);
+  const g = useStore((s) => s.game)!, refresh = useStore((s) => s.refreshLive), server = useStore((s) => s.server), sch = useStore((s) => s.live.schedule);
+  const nextOf = (id: string) => { const j = LIVE_JOBS.find((x) => x.id === id); if (!j || g.mode !== 'LIVE') return '—'; const st = sch[id as LiveJobId]; if (st.running) return '수집 중'; const sec = Math.max(0, Math.round((st.nextAt - Date.now()) / 1000)); return `${sec >= 3600 ? `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분` : `${Math.floor(sec / 60)}분 ${sec % 60}초`} 후${st.failures ? ` (재시도 ${st.failures}회째)` : ''}`; };
   const [appname, setApp] = useState(g.settings.reliefwebAppname);
   const st = Object.values(g.adapters);
   return (
     <div className="tabpage">
       <h2>원본 데이터 · 출처 연결 상태</h2>
-      <Note>실시간 데이터를 확보하지 못한 출처는 FAILED/BLOCKED로 표시하며 임의의 데이터를 실제처럼 만들지 않습니다. CACHED는 수집 시각이 표시된 과거 실제 데이터, REFERENCE는 기준일이 있는 검증 자료, SIM은 게임 계산값입니다.</Note>
-      <div className="btnrow wrap"><button className="primary" onClick={() => void refresh()}>지금 다시 수집</button><label className="inline">ReliefWeb appname(사전 승인 필요)<input value={appname} onChange={(e) => setApp(e.target.value)} onBlur={() => { g.settings.reliefwebAppname = appname.trim(); try { localStorage.setItem('gz.settings', JSON.stringify(g.settings)); } catch { /* 저장 불가 */ } }} placeholder="예: myorg-greyzone-xxxx" /></label><span>서버 연결: {server ? '연결됨' : '없음(단독 실행)'}</span></div>
-      <table className="stack"><thead><tr><th>출처</th><th>상태</th><th>주기</th><th>마지막 성공</th><th>건수</th><th>비고</th></tr></thead><tbody>
-        {st.sort((a, b) => a.mode.localeCompare(b.mode)).map((s) => <tr key={s.id}><td>{s.name}{s.viaServer ? ' (서버)' : ''}</td><td><ModeTag m={s.mode} /></td><td>{s.cadence}</td><td>{s.lastOk ? `${fmtUTC(s.lastOk)} (${ago(s.lastOk)})` : '—'}</td><td>{s.count ?? '—'}</td><td>{s.needsKey ? 'API 키/승인 필요 · ' : ''}{s.error || s.note || ''}</td></tr>)}
+      <Note>실시간 데이터를 확보하지 못한 출처는 FAILED/BLOCKED로 표시하며 임의의 데이터를 실제처럼 만들지 않습니다. CACHED는 수집 시각이 표시된 과거 실제 데이터, REFERENCE는 기준일이 있는 검증 자료, SIM은 게임 계산값입니다. LIVE 모드에서는 출처별 주기(USGS 1분, GDACS 5분, GDELT 15분, ReliefWeb 30분, KEV 1시간, CelesTrak 2시간, World Bank·해저케이블 24시간, 게임 서버 1분)에 맞춰 자동으로 다시 수집하고, 실패하면 간격을 늘려 재시도합니다. 탭이 보이지 않을 때는 쉬었다가 돌아오면 바로 받습니다.</Note>
+      <div className="btnrow wrap"><button className="primary" onClick={() => void refresh()}>지금 모두 다시 수집</button><label className="inline">ReliefWeb appname(사전 승인 필요)<input value={appname} onChange={(e) => setApp(e.target.value)} onBlur={() => { g.settings.reliefwebAppname = appname.trim(); try { localStorage.setItem('gz.settings', JSON.stringify(g.settings)); } catch { /* 저장 불가 */ } }} placeholder="예: myorg-greyzone-xxxx" /></label><span>서버 연결: {server ? '연결됨' : '없음(단독 실행)'}</span></div>
+      <table className="stack"><thead><tr><th>출처</th><th>상태</th><th>주기</th><th>다음 수집</th><th>마지막 성공</th><th>건수</th><th>비고</th></tr></thead><tbody>
+        {st.sort((a, b) => a.mode.localeCompare(b.mode)).map((s) => <tr key={s.id}><td>{s.name}{s.viaServer ? ' (서버)' : ''}</td><td><ModeTag m={s.mode} /></td><td>{s.cadence}</td><td>{s.viaServer ? '서버' : nextOf(s.id)}</td><td>{s.lastOk ? `${fmtUTC(s.lastOk)} (${ago(s.lastOk)})` : '—'}</td><td>{s.count ?? '—'}</td><td>{s.needsKey ? 'API 키/승인 필요 · ' : ''}{s.error || s.note || ''}</td></tr>)}
       </tbody></table>
       <Note>서버 전용 출처 {SERVER_ONLY.length}개: API 키는 서버 환경변수로만 관리하며 이 화면(프런트엔드)에는 전달되지 않습니다.</Note>
       <Section title="내장 기준자료 카탈로그(REFERENCE)">

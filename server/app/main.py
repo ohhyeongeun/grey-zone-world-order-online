@@ -28,9 +28,15 @@ VERSION = "0.1.0"
 log = logging.getLogger("greyzone")
 
 
+def _collect_one(sid: str):
+    r = asyncio.run(intel.collect_all(only=[sid]))
+    if r.get("new_events"):
+        hub.notify(None, {"type": "intel.new", "source": sid, "count": r["new_events"]})
+
+
 def start_scheduler():
     secs = int(os.environ.get("GREYZONE_TICK_SECONDS", "60"))
-    collect_min = int(os.environ.get("GREYZONE_COLLECT_MINUTES", "15"))
+    collect_min = int(os.environ.get("GREYZONE_COLLECT_MINUTES", "1"))
     if secs <= 0 and collect_min <= 0:
         return None
     from apscheduler.schedulers.background import BackgroundScheduler
@@ -38,8 +44,12 @@ def start_scheduler():
     if secs > 0:
         sch.add_job(lambda: tick(1), "interval", seconds=secs, id="world_tick", max_instances=1, coalesce=True)
     if collect_min > 0:
-        sch.add_job(lambda: asyncio.run(intel.collect_all()), "interval", minutes=collect_min, id="intel", max_instances=1, coalesce=True,
-                    next_run_time=__import__("datetime").datetime.now(__import__("datetime").timezone.utc))
+        # 출처별 주기로 따로 돌린다(USGS 1분, GDACS 5분, GDELT 15분 …). GREYZONE_COLLECT_MINUTES는 가장 짧은 간격의 하한(분).
+        floor = collect_min * 60
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+        for sid, _name, cad, _k, _fn in intel.ADAPTERS:
+            sch.add_job(_collect_one, "interval", args=[sid], seconds=max(floor, intel.cadence_seconds(cad)), id=f"intel_{sid}",
+                        max_instances=1, coalesce=True, next_run_time=now)
     sch.start()
     return sch
 

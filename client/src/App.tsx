@@ -18,7 +18,11 @@ export default function App() {
   useEffect(() => {
     let last = performance.now();
     const i = setInterval(() => { const n = performance.now(); useStore.getState().realtimeTick(n - last); last = n; }, 1000);
-    const live = setInterval(() => { const g = useStore.getState().game; if (g?.mode === 'LIVE' && g.settings.autoLive) void useStore.getState().refreshLive(); }, 15 * 60e3);
+    // 실시간 수집: 10초마다 '때가 된' 출처만 받는다(출처별 주기는 adapters/live.ts)
+    const live = setInterval(() => { void useStore.getState().liveTick(); }, 10_000);
+    const vis = () => { if (!document.hidden) void useStore.getState().liveTick(); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('online', vis);
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
       const s = useStore.getState(); if (!s.game) return;
@@ -27,7 +31,7 @@ export default function App() {
       else if (/^[1-9]$/.test(e.key)) s.setTab(TABS[+e.key - 1].id);
     };
     window.addEventListener('keydown', key);
-    return () => { clearInterval(i); clearInterval(live); window.removeEventListener('keydown', key); };
+    return () => { clearInterval(i); clearInterval(live); window.removeEventListener('keydown', key); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', vis); };
   }, []);
   if (!game) return <><StartScreen />{toast && <div className="toast" role="status">{toast}</div>}</>;
   const Page = tab === 'map' ? null : PAGES[tab];

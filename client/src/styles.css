@@ -255,3 +255,13 @@ tr.sim{color:var(--ink2)}
   .decision.brief{display:none}
   .tabpage{padding:10px 10px 70px}
 }
+
+/* 실시간 수집 */
+.livebadge{display:inline-flex;gap:2px;align-items:center}
+.livebadge button{font-family:var(--mono);font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.livebadge .pulse{width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 0 rgba(95,214,140,.6);animation:gzpulse 2s infinite}
+.livebadge.paused .pulse{background:var(--ink3);animation:none}
+.livebadge.fresh button:first-child{border-color:var(--acc)}
+@keyframes gzpulse{0%{box-shadow:0 0 0 0 rgba(95,214,140,.55)}70%{box-shadow:0 0 0 7px rgba(95,214,140,0)}100%{box-shadow:0 0 0 0 rgba(95,214,140,0)}}
+@media (prefers-reduced-motion:reduce){.livebadge .pulse{animation:none}}
+.new{font-family:var(--mono);font-size:10px;font-weight:700;background:var(--acc);color:#1a0b06;border-radius:3px;padding:0 4px;margin-right:4px;line-height:16px}

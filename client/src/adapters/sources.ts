@@ -30,11 +30,14 @@ async function guarded(id: string, name: string, cadence: string, fn: () => Prom
   }
 }
 const sev = (s: Severity) => s;
+/** 문자열 → 짧은 안정 해시(FNV-1a). 같은 기사가 다시 수집돼도 같은 id가 되게 한다. */
+export function hashStr(x: string): string { let h = 0x811c9dc5; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); }
 
 // ---------- USGS 지진 (CORS 허용 GeoJSON 피드, 키 불필요) ----------
-export function usgs(): Promise<AdapterResult> {
-  return guarded('usgs', 'USGS 지진', '5분', async () => {
-    const r = await fetchWithTimeout('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson');
+/** feed: 첫 수집은 지난 7일(4.5_week), 이후 1분 간격 갱신은 가벼운 지난 1일(4.5_day) 피드 */
+export function usgs(feed: '4.5_week' | '4.5_day' = '4.5_week'): Promise<AdapterResult> {
+  return guarded('usgs', 'USGS 지진', '1분', async () => {
+    const r = await fetchWithTimeout(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/${feed}.geojson`, { cache: 'no-store' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json(); const now = new Date().toISOString();
     const events = (j.features || []).slice(0, 120).map((f: any) => {
@@ -51,13 +54,13 @@ export function usgs(): Promise<AdapterResult> {
         tags: ['earthquake'], externalIds: [`usgs:${f.id}`], injectionFlag: t.flagged,
       });
     });
-    return { events, status: status('usgs', 'USGS 지진', '5분', { mode: 'LIVE', lastOk: now, count: events.length }) };
+    return { events, status: status('usgs', 'USGS 지진', '1분', { mode: 'LIVE', lastOk: now, count: events.length }) };
   });
 }
 // ---------- GDACS 재난 경보 ----------
 const GDACS_TAG: Record<string, string> = { EQ: 'earthquake', TC: 'cyclone', FL: 'flood', VO: 'volcano', DR: 'drought', WF: 'wildfire', TS: 'tsunami' };
 export function gdacs(): Promise<AdapterResult> {
-  return guarded('gdacs', 'GDACS 재난 경보', '15분', async () => {
+  return guarded('gdacs', 'GDACS 재난 경보', '5분', async () => {
     const to = new Date(), from = new Date(Date.now() - 7 * 864e5);
     const d = (x: Date) => x.toISOString().slice(0, 10);
     const r = await fetchWithTimeout(`https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=EQ;TC;FL;VO;DR;WF&fromdate=${d(from)}&todate=${d(to)}&alertlevel=green;orange;red`);
@@ -76,7 +79,7 @@ export function gdacs(): Promise<AdapterResult> {
         tags: [GDACS_TAG[p.eventtype] || 'hazard'], externalIds: [`gdacs:${p.eventtype}:${p.eventid}`], injectionFlag: name.flagged,
       });
     });
-    return { events, status: status('gdacs', 'GDACS 재난 경보', '15분', { mode: 'LIVE', lastOk: now, count: events.length }) };
+    return { events, status: status('gdacs', 'GDACS 재난 경보', '5분', { mode: 'LIVE', lastOk: now, count: events.length }) };
   });
 }
 // ---------- ReliefWeb (사전 승인된 appname 필요 — 2025.11부터 강제) ----------
@@ -108,7 +111,7 @@ export function reliefweb(ctx: AdapterCtx): Promise<AdapterResult> {
 // ---------- CelesTrak 공개 궤도 데이터(TLE) ----------
 export interface TleRec { name: string; l1: string; l2: string; group: string }
 export function celestrak(): Promise<AdapterResult> {
-  return guarded('celestrak', 'CelesTrak 위성 궤도', '6시간', async () => {
+  return guarded('celestrak', 'CelesTrak 위성 궤도', '2시간', async () => {
     const recs: TleRec[] = [];
     for (const group of ['stations', 'gps-ops', 'geo']) {
       const r = await fetchWithTimeout(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=tle`);
@@ -117,7 +120,7 @@ export function celestrak(): Promise<AdapterResult> {
       for (let i = 0; i + 2 < lines.length; i += 3) if (lines[i + 1].startsWith('1 ') && lines[i + 2].startsWith('2 ')) recs.push({ name: untrusted(lines[i], 40).text, l1: lines[i + 1], l2: lines[i + 2], group });
     }
     const now = new Date().toISOString();
-    return { events: [], extra: recs.slice(0, 160), status: status('celestrak', 'CelesTrak 위성 궤도', '6시간', { mode: 'LIVE', lastOk: now, count: recs.length }) };
+    return { events: [], extra: recs.slice(0, 160), status: status('celestrak', 'CelesTrak 위성 궤도', '2시간', { mode: 'LIVE', lastOk: now, count: recs.length }) };
   });
 }
 // ---------- World Bank 지표 ----------
@@ -157,15 +160,15 @@ export function kevToEvents(items: typeof KEV_SNAPSHOT, mode: 'LIVE' | 'CACHED',
   }));
 }
 export function kevCached(): AdapterResult {
-  return { events: kevToEvents(KEV_SNAPSHOT, 'CACHED', KEV_META.retrievedAt), status: { id: 'kev', name: 'CISA KEV(취약점)', cadence: '6시간', mode: 'CACHED', lastOk: KEV_META.retrievedAt, count: KEV_SNAPSHOT.length, note: `스냅샷 카탈로그 ${KEV_META.catalogVersion} (총 ${KEV_META.count}건 중 최근 150건 내장)` } };
+  return { events: kevToEvents(KEV_SNAPSHOT, 'CACHED', KEV_META.retrievedAt), status: { id: 'kev', name: 'CISA KEV(취약점)', cadence: '1시간', mode: 'CACHED', lastOk: KEV_META.retrievedAt, count: KEV_SNAPSHOT.length, note: `스냅샷 카탈로그 ${KEV_META.catalogVersion} (총 ${KEV_META.count}건 중 최근 150건 내장)` } };
 }
 export function kevLive(): Promise<AdapterResult> {
-  return guarded('kev', 'CISA KEV(취약점)', '6시간', async () => {
+  return guarded('kev', 'CISA KEV(취약점)', '1시간', async () => {
     const r = await fetchWithTimeout('https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json', {}, 20000);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json(); const now = new Date().toISOString();
     const v = (j.vulnerabilities || []).sort((a: any, b: any) => (a.dateAdded < b.dateAdded ? 1 : -1)).slice(0, 150).map((x: any) => ({ cve: x.cveID, vendor: untrusted(x.vendorProject, 60).text, product: untrusted(x.product, 60).text, name: untrusted(x.vulnerabilityName, 120).text, added: x.dateAdded, due: x.dueDate, ransomware: x.knownRansomwareCampaignUse, desc: untrusted(x.shortDescription, 240).text, cwes: (x.cwes || []).slice(0, 3) }));
-    return { events: kevToEvents(v, 'LIVE', now), status: { id: 'kev', name: 'CISA KEV(취약점)', cadence: '6시간', mode: 'LIVE', lastOk: now, count: j.count, note: `카탈로그 ${j.catalogVersion}` } };
+    return { events: kevToEvents(v, 'LIVE', now), status: { id: 'kev', name: 'CISA KEV(취약점)', cadence: '1시간', mode: 'LIVE', lastOk: now, count: j.count, note: `카탈로그 ${j.catalogVersion}` } };
   });
 }
 // ---------- GDELT DOC 2.0 (언론 보도 — 좌표 없음, 제목 기반 지명 추정) ----------
@@ -173,7 +176,7 @@ const GDELT_CAT: [RegExp, Category][] = [[/sanction/i, 'sanctions'], [/cable|sub
 export function gdelt(): Promise<AdapterResult> {
   return guarded('gdelt', 'GDELT 국제 보도', '15분', async () => {
     const q = encodeURIComponent('(sanctions OR ceasefire OR "undersea cable" OR "internet outage" OR missile OR "shipping disruption") sourcelang:english');
-    const r = await fetchWithTimeout(`https://api.gdeltproject.org/api/v2/doc/doc?query=${q}&mode=artlist&format=json&maxrecords=75&timespan=24h&sort=datedesc`);
+    const r = await fetchWithTimeout(`https://api.gdeltproject.org/api/v2/doc/doc?query=${q}&mode=artlist&format=json&maxrecords=75&timespan=24h&sort=datedesc`, {}, 30000);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json(); const now = new Date().toISOString();
     const events = (j.articles || []).map((a: any, i: number) => {
@@ -181,7 +184,7 @@ export function gdelt(): Promise<AdapterResult> {
       const norm = t.text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 80);
       const seen = a.seendate ? `${a.seendate.slice(0, 4)}-${a.seendate.slice(4, 6)}-${a.seendate.slice(6, 8)}T${a.seendate.slice(9, 11)}:${a.seendate.slice(11, 13)}:00Z` : now;
       return makeEvent({
-        id: `gdelt-${i}-${norm.slice(0, 24)}`, title: t.text, category: cat, dataMode: 'LIVE', severity: 'WHITE', publishedAt: seen, collectedAt: now,
+        id: `gdelt-${hashStr(String(a.url || norm))}`, title: t.text, category: cat, dataMode: 'LIVE', severity: 'WHITE', publishedAt: seen, collectedAt: now,
         sources: [{ id: a.url, name: t.text, publisher: untrusted(a.domain, 60).text, url: a.url, publishedAt: seen, retrievedAt: now, reliability: 'C', credibility: 4, originKey: `title:${norm}`, mode: 'LIVE' }],
         unverifiedClaims: ['언론 보도 제목 — 본문·원 출처 확인 전'], tags: ['gdelt'], externalIds: [], injectionFlag: t.flagged,
       });

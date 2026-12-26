@@ -21,6 +21,7 @@ export default function OnlinePanel() {
     if (!me?.user) return;
     const s = new ReconnectingWS(wsUrl, (m) => {
       if (m.type === 'chat.msg') setChat((c) => [...c.slice(-199), m]);
+      else if (m.type === 'intel.new') { const st = useStore.getState(); st.live.schedule.server.nextAt = 0; void st.liveTick(); }
       else if (m.type === 'notice') notify(String(m.text));
       if (['ledger.update', 'contract.update', 'exchange.update', 'org.update', 'world.tick'].includes(m.type)) setTick((t) => t + 1);
     }, setWs);

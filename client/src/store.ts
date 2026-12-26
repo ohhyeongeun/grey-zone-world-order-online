@@ -3,6 +3,7 @@ import type { Category, IntelEvent, Mode, RoleId, Severity } from './types';
 import { initGame, advance, ingest, setAdapterStatus, addLog, serialize, deserialize, type GameState, type LayerId, type SandboxConfig, recomputeMetrics } from './engine/game';
 import * as A from './adapters/sources';
 import { WB_INDICATORS } from './adapters/sources';
+import { newSchedule, dueJobs, markDone, LIVE_JOBS, type LiveJobId, type Schedule } from './adapters/live';
 import { COUNTRY_BY_ISO3 } from './data/countries';
 
 export type TabId = 'map' | 'conflicts' | 'intel' | 'economy' | 'defense' | 'markets' | 'supply' | 'energy' | 'diplomacy' | 'humanitarian' | 'recon' | 'reports' | 'sim' | 'db' | 'online';
@@ -24,6 +25,9 @@ interface Store {
   bump: () => void; newGame: (mode: Mode, role: RoleId, opts?: { replayId?: string; sandbox?: SandboxConfig }) => void;
   setTab: (t: TabId) => void; select: (s: Selection) => void; toggleLayer: (l: LayerId) => void; setSpeed: (s: Speed) => void;
   step: (hours: number) => void; realtimeTick: (ms: number) => void; refreshLive: () => Promise<void>;
+  /** 실시간 수집 상태: 출처별 다음 수집 시각, 처음 본 시각(새 사건 표시용) */
+  live: { schedule: Schedule; firstSeen: Record<string, number>; paused: boolean; lastNew: number };
+  liveTick: () => Promise<void>; runLive: (ids: LiveJobId[]) => Promise<void>; setLivePaused: (p: boolean) => void;
   setFilter: (f: Partial<Store['filter']>) => void; setModal: (m: Modal | null) => void; notify: (s: string) => void;
   saveLocal: (slot: string) => boolean; loadLocal: (slot: string) => boolean; importSave: (json: string) => void; setTimeline: (t: Partial<Store['timeline']>) => void;
   setMobilePane: (p: Store['mobilePane']) => void;
@@ -34,6 +38,7 @@ const LS = { get: (k: string) => { try { return localStorage.getItem(k); } catch
 export const useStore = create<Store>((set, get) => ({
   game: null, v: 0, tab: 'map', sel: {}, speed: 1, layers: DEFAULT_LAYERS, timeline: { on: false, t: Date.now() },
   filter: { sev: [], cat: 'all', mode: 'all', q: '' }, tle: null, cableLines: null, server: false, modal: null, toast: null, mobilePane: 'globe',
+  live: { schedule: newSchedule(Date.now()), firstSeen: {}, paused: false, lastNew: 0 },
   bump: () => set({ v: get().v + 1 }),
   newGame: (mode, role, opts = {}) => {
     const g = initGame(mode, role, { replayId: opts.replayId, sandbox: opts.sandbox });
@@ -41,7 +46,8 @@ export const useStore = create<Store>((set, get) => ({
     g.adapters.kev = A.kevCached().status; ingest(g, A.kevCached().events.slice(0, mode === 'LIVE' ? 40 : 0));
     for (const s of A.SERVER_ONLY) g.adapters[s.id] = { id: s.id, name: s.name, cadence: s.cadence, mode: 'FAILED', needsKey: s.needsKey, viaServer: true, note: '서버(FastAPI) 연결 시 수집 — 데모 단독 실행에서는 미연동' };
     set({ game: g, v: get().v + 1, sel: {}, speed: mode === 'LIVE' ? 1 : 0, layers: { ...DEFAULT_LAYERS, nodes: mode === 'CAMPAIGN', conflicts: mode !== 'REPLAY', satellites: mode !== 'REPLAY' }, timeline: { on: false, t: g.simTime } });
-    if (mode === 'LIVE' && g.settings.autoLive) void get().refreshLive();
+    set({ live: { schedule: newSchedule(Date.now()), firstSeen: Object.fromEntries(g.events.map((e) => [e.id, 0])), paused: false, lastNew: 0 }, tle: null, cableLines: null });
+    if (mode === 'LIVE' && g.settings.autoLive) void get().liveTick();
   },
   setTab: (tab) => set({ tab }),
   select: (s) => set({ sel: s, v: get().v + 1 }),
@@ -56,28 +62,58 @@ export const useStore = create<Store>((set, get) => ({
     if (g.hourAcc >= 3.6e6) { const h = Math.floor(g.hourAcc / 3.6e6); g.hourAcc -= h * 3.6e6; advance(g, h); if (g.outcome && g.outcome.kind !== 'review') set({ modal: { kind: 'outcome' } }); }
     set({ v: get().v + 1 });
   },
-  refreshLive: async () => {
-    const g = get().game; if (!g) return;
-    const server = await A.detectServer(); set({ server });
-    if (server) {
-      try {
-        const r = await A.serverIntel();
-        r.statuses.forEach((s) => setAdapterStatus(g, s)); ingest(g, r.events);
-        if (r.markets?.series) for (const s of r.markets.series as { id: string; value: number; asOf: string; source: string }[]) { const m = g.econ.markets.find((x) => x.id === s.id); if (m && Number.isFinite(s.value)) { m.value = s.value; m.mode = 'LIVE'; m.asOf = s.asOf; m.source = s.source; } }
-        addLog(g, 'system', `서버 수집 결과 반영: 사건 ${r.events.length}건, 출처 ${r.statuses.length}개`, 'LIVE');
-      } catch (e) { addLog(g, 'error', `서버 연결 실패: ${String(e)}`, 'FAILED'); }
-    }
-    const jobs: Promise<A.AdapterResult>[] = [A.usgs(), A.gdacs(), A.reliefweb({ reliefwebAppname: g.settings.reliefwebAppname, now: Date.now() }), A.gdelt(), A.celestrak(), A.worldbank(), A.cables(), A.kevLive()];
-    const results = await Promise.all(jobs);
-    for (const r of results) {
-      if (r.status.id === 'kev' && r.status.mode !== 'LIVE') { if (g.adapters.kev?.mode !== 'LIVE') g.adapters.kev = { ...A.kevCached().status, error: r.status.error, note: `${A.kevCached().status.note} · 실시간 갱신 실패: ${r.status.mode}` }; continue; }
+  refreshLive: async () => { const sch = get().live.schedule; for (const j of LIVE_JOBS) if (!sch[j.id].running) sch[j.id].nextAt = 0; await get().liveTick(); },
+  setLivePaused: (paused) => set({ live: { ...get().live, paused } }),
+  liveTick: async () => {
+    const g = get().game; const L = get().live;
+    if (!g || g.mode !== 'LIVE' || !g.settings.autoLive || L.paused) return;
+    if (typeof document !== 'undefined' && document.hidden) return; // 탭이 안 보이면 쉼 — 돌아오면 밀린 것부터
+    const due = dueJobs(L.schedule, Date.now());
+    if (due.length) await get().runLive(due);
+  },
+  runLive: async (ids) => {
+    const g0 = get().game; if (!g0) return;
+    const sch = get().live.schedule; ids.forEach((id) => { sch[id].running = true; });
+    const before = new Set(g0.events.map((e) => e.id));
+    const warm = ids.filter((id) => sch[id].lastOk !== null); // 이미 한 번 성공한 출처의 새 항목만 '새 사건'
+    const run = async (id: LiveJobId): Promise<boolean | 'skip'> => {
+      const g = get().game; if (!g || g !== g0) return 'skip';
+      if (id === 'server') {
+        const server = await A.detectServer(); if (server !== get().server) set({ server });
+        if (!server) return 'skip';
+        try {
+          const r = await A.serverIntel();
+          r.statuses.forEach((s) => setAdapterStatus(g, s)); ingest(g, r.events);
+          if (r.markets?.series) for (const s of r.markets.series as { id: string; value: number; asOf: string; source: string }[]) { const m = g.econ.markets.find((x) => x.id === s.id); if (m && Number.isFinite(s.value)) { m.value = s.value; m.mode = 'LIVE'; m.asOf = s.asOf; m.source = s.source; } }
+          return true;
+        } catch (e) { addLog(g, 'error', `서버 연결 실패: ${String(e)}`, 'FAILED'); return false; }
+      }
+      const first = sch[id].lastOk === null;
+      const r = await (id === 'usgs' ? A.usgs(first ? '4.5_week' : '4.5_day') : id === 'gdacs' ? A.gdacs() : id === 'gdelt' ? A.gdelt()
+        : id === 'reliefweb' ? A.reliefweb({ reliefwebAppname: g.settings.reliefwebAppname, now: Date.now() })
+        : id === 'kev' ? A.kevLive() : id === 'celestrak' ? A.celestrak() : id === 'worldbank' ? A.worldbank() : A.cables());
+      if (get().game !== g) return 'skip';
+      if (r.status.id === 'kev' && r.status.mode !== 'LIVE') { if (g.adapters.kev?.mode !== 'LIVE') g.adapters.kev = { ...A.kevCached().status, error: r.status.error, note: `${A.kevCached().status.note} · 실시간 갱신 실패: ${r.status.mode}` }; return false; }
+      if (id === 'reliefweb' && !g.settings.reliefwebAppname) { setAdapterStatus(g, r.status); return 'skip'; }
+      const prev = g.adapters[r.status.id];
+      if (r.status.mode !== 'LIVE' && prev?.lastOk) r.status.lastOk = prev.lastOk; // 마지막 성공 시각 유지
       setAdapterStatus(g, r.status); if (r.events.length) ingest(g, r.events);
-      if (r.status.id === 'celestrak' && r.extra) set({ tle: r.extra as A.TleRec[] });
-      if (r.status.id === 'cables' && r.extra) set({ cableLines: r.extra as [number, number][][] });
-      if (r.status.id === 'worldbank' && r.extra) applyWorldBank(g, r.extra as Record<string, Record<string, { value: number; year: string }>>);
-    }
-    const live = results.filter((r) => r.status.mode === 'LIVE').length;
-    addLog(g, 'system', `공개 데이터 갱신: LIVE ${live}/${results.length} (실패·차단 출처는 임의 데이터로 대체하지 않음)`, live ? 'LIVE' : 'FAILED');
+      if (id === 'celestrak' && r.extra) set({ tle: r.extra as A.TleRec[] });
+      if (id === 'cables' && r.extra) set({ cableLines: r.extra as [number, number][][] });
+      if (id === 'worldbank' && r.extra) applyWorldBank(g, r.extra as Record<string, Record<string, { value: number; year: string }>>);
+      return r.status.mode === 'LIVE' ? true : r.status.mode === 'BLOCKED' ? 'skip' : false;
+    };
+    const res = await Promise.all(ids.map(async (id) => { let ok: boolean | 'skip' = false; try { ok = await run(id); } catch { ok = false; } markDone(sch, id, ok, Date.now()); return [id, ok] as const; }));
+    const g = get().game; if (!g || g !== g0) return;
+    // 새로 들어온 사건 표시·알림 (첫 수집분은 '새 사건'으로 치지 않음)
+    const now = Date.now(); const fs = { ...get().live.firstSeen }; const fresh: IntelEvent[] = [];
+    const isWarm = (eid: string) => warm.includes('server') || warm.some((id) => eid.startsWith(`${id === 'reliefweb' ? 'rw' : id}-`));
+    for (const e of g.events) if (!(e.id in fs)) { if (!before.has(e.id) && isWarm(e.id)) { fs[e.id] = now; fresh.push(e); } else fs[e.id] = 0; }
+    const okN = res.filter(([, ok]) => ok === true).length, failN = res.filter(([, ok]) => ok === false).length;
+    if (okN || failN) addLog(g, 'system', `실시간 수집: ${res.map(([id, ok]) => `${id} ${ok === true ? '성공' : ok === 'skip' ? '건너뜀' : '실패'}`).join(', ')}${fresh.length ? ` · 새 사건 ${fresh.length}건` : ''}`, okN ? 'LIVE' : 'FAILED');
+    set({ live: { ...get().live, firstSeen: fs, lastNew: fresh.length ? now : get().live.lastNew } });
+    const alert = fresh.filter((e) => e.dataMode === 'LIVE' && (e.severity === 'RED' || e.severity === 'ORANGE'));
+    if (alert.length) get().notify(`새 ${alert[0].severity} 경보: ${alert[0].title.slice(0, 60)}${alert.length > 1 ? ` 외 ${alert.length - 1}건` : ''}`);
     recomputeMetrics(g); set({ v: get().v + 1 });
   },
   setFilter: (f) => set({ filter: { ...get().filter, ...f } }),

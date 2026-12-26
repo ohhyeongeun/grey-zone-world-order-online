@@ -199,9 +199,9 @@ def todo(label: str):
 
 
 ADAPTERS: list[tuple[str, str, str, bool, Callable[[Ctx], Awaitable[list]]]] = [
-    ("usgs", "USGS 지진", "5분", False, a_usgs),
-    ("gdacs", "GDACS 재난 경보", "15분", False, a_gdacs),
-    ("kev_srv", "CISA KEV(서버)", "6시간", False, a_kev),
+    ("usgs", "USGS 지진", "1분", False, a_usgs),
+    ("gdacs", "GDACS 재난 경보", "5분", False, a_gdacs),
+    ("kev_srv", "CISA KEV(서버)", "1시간", False, a_kev),
     ("nvd", "NVD 취약점", "2시간", False, a_nvd),
     ("gdelt_events", "GDELT 2.0 기사 목록", "15분", False, a_gdelt),
     ("fred", "FRED 거시·금융", "6시간", True, a_fred),
@@ -247,7 +247,8 @@ async def collect_all(only: list[str] | None = None) -> dict:
 
         results = await asyncio.gather(*[one(a) for a in ADAPTERS if not only or a[0] in only])
     n = 0
-    with SessionLocal() as db:
+    from .core import _write_lock
+    with _write_lock, SessionLocal() as db:
         for st, evs in results:
             prev = db.get(SourceStatusRow, st["id"])
             if st["mode"] == "FAILED" and prev and prev.data.get("lastOk"):
@@ -281,3 +282,12 @@ def list_statuses() -> list[dict]:
     for sid, name, cad, needs_key, _ in ADAPTERS:
         out.append(known.get(sid) or {"id": sid, "name": name, "cadence": cad, "needsKey": needs_key, "mode": "FAILED", "viaServer": True, "error": "아직 수집하지 않음"})
     return out
+
+
+def cadence_seconds(cad: str) -> int:
+    """'1분'·'15분'·'6시간'·'24시간'·'7일' → 초. 출처별 수집 주기(서버 스케줄러용)."""
+    m = re.match(r"(\d+)\s*(분|시간|일)", cad)
+    if not m:
+        return 900
+    n, u = int(m.group(1)), m.group(2)
+    return n * {"분": 60, "시간": 3600, "일": 86400}[u]

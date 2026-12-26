@@ -54,7 +54,7 @@ docker compose up --build   # http://localhost:8000
 | `DATABASE_URL` | 기본 `sqlite:///./greyzone.db`. PostgreSQL: `postgresql+psycopg://user:pw@host/db` (`pip install -r requirements-postgres.txt`) |
 | `GREYZONE_ADMIN_USERNAME` | 이 아이디로 가입하면 관리자 권한 |
 | `GREYZONE_TICK_SECONDS` | 월드 1시간 진행 주기(초, 기본 60, 0=끔) |
-| `GREYZONE_COLLECT_MINUTES` | 공개정보 수집 주기(분, 기본 15, 0=끔) |
+| `GREYZONE_COLLECT_MINUTES` | 출처별 수집 간격의 하한(분, 기본 1, 0=끔). 각 출처는 자기 주기로 수집(USGS 1분, GDACS 5분, GDELT 15분, KEV 1시간 …)하고 새 사건이 들어오면 WebSocket으로 `intel.new`를 알림 |
 | `GREYZONE_STATIC` | 클라이언트 빌드 폴더(기본 `../client/dist`) |
 | `FRED_API_KEY`, `EIA_API_KEY`, `FIRMS_MAP_KEY`, `CLOUDFLARE_API_TOKEN`, `NVD_API_KEY`, `OPENDART_API_KEY`, `ECOS_API_KEY`, `ACLED_KEY`, `UCDP_TOKEN`, `COMTRADE_KEY` | 선택. 없으면 해당 출처는 'FAILED — 키 미설정' |
 

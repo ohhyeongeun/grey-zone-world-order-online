@@ -365,3 +365,19 @@ def test_audit_log_records_money_actions(client, admin):
     rows = client.get("/api/admin/audit", headers=admin).json()["audit"]
     acts = {r["action"] for r in rows}
     assert {"register", "login", "character_create"} <= acts
+
+
+def test_per_source_collection_schedule(monkeypatch):
+    """출처마다 자기 주기로 수집 작업이 등록된다(USGS 1분, GDACS 5분, GDELT 15분, KEV 1시간)."""
+    from app import intel, main
+    assert [intel.cadence_seconds(x) for x in ("1분", "5분", "15분", "1시간", "24시간", "7일")] == [60, 300, 900, 3600, 86400, 604800]
+    monkeypatch.setenv("GREYZONE_TICK_SECONDS", "0")
+    monkeypatch.setenv("GREYZONE_COLLECT_MINUTES", "1")
+    monkeypatch.setattr(main, "_collect_one", lambda sid: None)
+    sch = main.start_scheduler()
+    try:
+        jobs = {j.id: j.trigger.interval.total_seconds() for j in sch.get_jobs()}
+    finally:
+        sch.shutdown(wait=False)
+    assert set(jobs) == {f"intel_{a[0]}" for a in intel.ADAPTERS}
+    assert jobs["intel_usgs"] == 60 and jobs["intel_gdacs"] == 300 and jobs["intel_gdelt_events"] == 900 and jobs["intel_kev_srv"] == 3600
